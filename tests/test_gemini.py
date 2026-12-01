@@ -89,3 +89,9 @@ def test_adult_face_means_face_shown():
     assert gemini_client.check_analysis(adult, 22)["shooting"] == "顔出し"
     assert gemini_client.check_analysis(kid, 22)["shooting"] == "手元だけ"
     assert gemini_client.check_analysis(base, 22)["faces"] == []
+
+
+def test_faces_null():
+    # 決まった形を無視して faces に null が返っても、止まらずに空のリストにする
+    data = {"genre": "時短・作り置き", "structure": [{"time": "0〜5秒", "text": "作る"}], "faces": None}
+    assert gemini_client.check_analysis(data, 30)["faces"] == []

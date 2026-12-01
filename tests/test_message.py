@@ -50,7 +50,7 @@ def test_build_three():
 
 def test_build_without_analysis():
     text = message.build([(VIDEO, None, "未分類")], THURSDAY)
-    assert "AI が混んでいて分析できませんでした" in text
+    assert "AI が混んでいて分析できませんでした" in text and "顔出しかどうかも未確認" in text
     assert "rBgvISyYapI" in text                       # 動画は届く
 
 

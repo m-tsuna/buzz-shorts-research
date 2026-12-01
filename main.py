@@ -118,13 +118,14 @@ def run(dry_run=False, now=None, history_file=config.HISTORY_FILE):
     def judge(v):
         print(f"Gemini が動画を見て分析しています：{v['title'][:40]}（{v['channel']}）")
         analysis = gemini_client.analyze_video(keys["GEMINI_API_KEY"], v)
+        by_title = hints.get(v["id"])  # タイトルで分けたテーマ（下で genres を書き換える前に取っておく）
         if analysis is not None:
             genres[v["id"]] = analysis["genre"]  # 記録にも、動画を見て決めたテーマを残す
             if analysis["shooting"] in config.SKIP_SHOOTING:
                 print(f"  → 「{analysis['shooting']}」の動画だったので、次の候補を見ます")
             elif analysis["genre"] not in config.INTEREST_GENRES:
                 print(f"  → 動画を見たら「{analysis['genre']}」だったので、次の候補を見ます")
-            elif analysis["genre"] != hints.get(v["id"]):
+            elif analysis["genre"] != by_title:
                 print(f"  → 動画を見たら「{analysis['genre']}」だった（もう選んだテーマなら飛ばします）")
         return analysis
 

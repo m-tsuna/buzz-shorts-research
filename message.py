@@ -44,7 +44,8 @@ def video_part(video, number, genre):
 def analysis_part(analysis):
     """AI の分析。AI が使えなかった動画（None）は、そう伝える。"""
     if analysis is None:
-        return "🤖 AI が混んでいて分析できませんでした"
+        # AI が動画を見られなかったので、顔出しかどうかも確かめられていない（届かないよりよいので送る）
+        return "🤖 AI が混んでいて分析できませんでした（顔出しかどうかも未確認）"
     lines = ["🧩 構成"]
     lines += [f"{s.get('time', '').strip()}：{s['text'].strip()}" if s.get("time") else s["text"].strip()
               for s in analysis["structure"]]

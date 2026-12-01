@@ -230,11 +230,12 @@ def check_analysis(data, duration):
         result[key] = str(data.get(key, "")).strip()
     result["faces"] = [
         {"time": str(f.get("time", "")).strip(), "who": f.get("who"), "what": str(f.get("what", "")).strip()}
-        for f in data.get("faces", []) if isinstance(f, dict) and f.get("who") in config.FACE_WHO
+        for f in (data.get("faces") if isinstance(data.get("faces"), list) else [])
+        if isinstance(f, dict) and f.get("who") in config.FACE_WHO
     ]
     if any(f["who"] == config.FACE_SKIP_WHO for f in result["faces"]):
         # 撮り方の欄より、顔の書き出しを正にする（撮り方だけだと顔を見落とした。12-01 の T20）
-        result["shooting"] = "顔出し"
+        result["shooting"] = config.FACE_SHOOTING
     result["scenes"] = [
         {"role": s.get("role") if s.get("role") in config.SCENE_ROLES else "",
          **{k: str(s.get(k, "")).strip() for k in SCENE_TEXTS}}
