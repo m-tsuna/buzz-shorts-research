@@ -50,23 +50,14 @@ def test_build_three():
 
 def test_build_without_analysis():
     text = message.build([(VIDEO, None, "未分類")], THURSDAY)
-    assert "AI が混んでいて分析できませんでした" in text
+    assert "AI が混んでいて分析できませんでした" in text and "顔出しかどうかも未確認" in text
     assert "rBgvISyYapI" in text                       # 動画は届く
-
-
-def test_summary_only_sunday():
-    assert message.is_summary_day(SUNDAY)
-    assert not message.is_summary_day(THURSDAY)
-    text = message.build([(VIDEO, ANALYSIS, "ゲーム実況")], SUNDAY, ([("ゲーム実況", 18), ("料理・グルメ", 9)], 40))
-    assert "上位に入った40本" in text
-    assert "1位 ゲーム実況 18本" in text and "2位 料理・グルメ 9本" in text
-
-
-def test_summary_empty():
-    # 記録が無い最初の日曜は、集計を付けない
-    assert "📊" not in message.build([(VIDEO, ANALYSIS, "ゲーム実況")], SUNDAY, ([], 0))
 
 
 def test_no_video():
     assert "見つかりませんでした" in message.no_video(THURSDAY)
-    assert "1位 料理・グルメ 3本" in message.no_video(SUNDAY, ([("料理・グルメ", 3)], 3))
+
+
+def test_shooting_line():
+    a = dict(ANALYSIS, shooting="手元だけ", voice="ナレーション")
+    assert "🎥 撮り方：手元だけ／話し方：ナレーション" in message.build([(VIDEO, a, "時短・作り置き")], THURSDAY)

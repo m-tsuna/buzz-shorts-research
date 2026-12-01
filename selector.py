@@ -96,13 +96,15 @@ def sort_by_growth(videos):
 
 
 def choose(videos, genres, judge, interest=config.INTEREST_GENRES, n=config.SEND_COUNT,
-           max_tries=config.MAX_ANALYSES, per_genre=config.MAX_TRIES_PER_GENRE):
-    """送る動画を選ぶ：興味のあるジャンルから、違うジャンルを1本ずつ、上から n 本まで。
+           max_tries=config.MAX_ANALYSES, per_genre=config.MAX_TRIES_PER_GENRE,
+           skip_shooting=config.SKIP_SHOOTING):
+    """送る動画を選ぶ：レシピのテーマから、違うテーマを1本ずつ、上から n 本まで。
 
     videos：1日あたりの再生数の順に並んだ、まだ送っていない本物のショート
     genres：{動画ID: ジャンル}（タイトルと説明文から分けたもの）
     judge：動画を見て分析する関数。分析（genre を含む辞書）か、AI が使えなければ None を返す
-    動画を見たらジャンルが違った（興味の外・もう選んだジャンル）ときは、その動画を飛ばして次を見る。
+    動画を見たらジャンルが違った（テーマの外・もう選んだテーマ）ときや、撮り方が SKIP_SHOOTING（顔出し）の
+    ときは、その動画を飛ばして次を見る。
     分析は全部で max_tries 回、1つのジャンルで per_genre 回まで（時間と無料枠をかけすぎないため）。
     返すもの：[(動画, 分析 または None, ジャンル), ...]（1日あたりの再生数の順。忙しい日は1本目だけ見ればよい）
     """
@@ -118,6 +120,8 @@ def choose(videos, genres, judge, interest=config.INTEREST_GENRES, n=config.SEND
         tries += 1
         tries_by_genre[genre] = tries_by_genre.get(genre, 0) + 1
         analysis = judge(v)
+        if analysis is not None and analysis.get("shooting") in skip_shooting:
+            continue  # 本人は顔出しなしで発信するので、真似しやすい動画だけ送る
         if analysis is not None and analysis["genre"] != genre:
             if analysis["genre"] not in interest or analysis["genre"] in used:
                 continue

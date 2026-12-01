@@ -39,7 +39,9 @@ ANALYSIS_PROMPT = """このYouTubeショート動画を実際に見て、これ�
 - structure_type：構成の型（下の「構成の型の一覧」から1つ）
 - hook_type：最初の3秒（フック）の型（下の「フックの型の一覧」から1つ）
 - first3：最初の3秒で話している言葉と、画面に出ている文字を、そのまま書き写す
-- shooting：撮り方（一覧から1つ）／voice：話し方（一覧から1つ）
+- faces：顔（目・鼻・口のどれか）が映る人を、映る場面ごとに全部書く。一瞬だけ・横顔・画面の端・ぼやけていても書く
+  time は秒数、who は「大人」か「子ども」、what は何をしている人か。手や体だけで顔が映らない人は書かない。誰の顔も映らなければ空のリスト
+- shooting：撮り方（下の「撮り方の一覧」から1つ）。faces に大人がいれば必ず「顔出し」／voice：話し方（一覧から1つ）
 - tools：作るのに必要なもの（道具・場所・人）
 - telop：テロップの入れ方（量・位置・色や大きさ・どの言葉を強調しているか）
 - sound：BGM と効果音の雰囲気と、入るタイミング（曲名は書かない）
@@ -59,10 +61,13 @@ ANALYSIS_PROMPT = """このYouTubeショート動画を実際に見て、これ�
 {structures}
 
 フックの型の一覧：
-{hooks}"""
+{hooks}
+
+撮り方の一覧：
+{shootings}"""
 
 GENRE_PROMPT = """次のYouTubeショート動画を、タイトルと説明文から、ジャンルの一覧のどれか1つに分けてください。
-各ジャンルの説明をよく読んで選んでください。どれにも入らなければ「その他」にします。
+各ジャンルの説明をよく読んで選んでください。
 
 ジャンルの一覧：
 {genres}
@@ -109,6 +114,14 @@ def analysis_schema():
             },
             "reason": {"type": "string"},
             "tip": {"type": "string"},
+            "faces": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"time": {"type": "string"}, "who": _enum(config.FACE_WHO), "what": {"type": "string"}},
+                    "required": ["time", "who", "what"],
+                },
+            },
             **{k: _enum(v) for k, v in DETAIL_CHOICES.items()},
             **{k: {"type": "string"} for k in DETAIL_TEXTS},
             "scenes": {
@@ -120,7 +133,7 @@ def analysis_schema():
                 },
             },
         },
-        "required": ["genre", "structure", "reason", "tip", *DETAIL_CHOICES, *DETAIL_TEXTS, "scenes"],
+        "required": ["genre", "structure", "reason", "tip", "faces", *DETAIL_CHOICES, *DETAIL_TEXTS, "scenes"],
     }
 
 
@@ -204,7 +217,7 @@ def check_analysis(data, duration):
         return None
     genre = data.get("genre")
     result = {
-        "genre": genre if genre in config.GENRES else "その他",
+        "genre": genre if genre in config.GENRES else config.OTHER_GENRE,
         "structure": structure,
         "reason": str(data.get("reason", "")).strip(),
         "tip": str(data.get("tip", "")).strip(),
@@ -215,6 +228,14 @@ def check_analysis(data, duration):
         result[key] = data.get(key) if data.get(key) in values else ""
     for key in DETAIL_TEXTS:
         result[key] = str(data.get(key, "")).strip()
+    result["faces"] = [
+        {"time": str(f.get("time", "")).strip(), "who": f.get("who"), "what": str(f.get("what", "")).strip()}
+        for f in (data.get("faces") if isinstance(data.get("faces"), list) else [])
+        if isinstance(f, dict) and f.get("who") in config.FACE_WHO
+    ]
+    if any(f["who"] == config.FACE_SKIP_WHO for f in result["faces"]):
+        # 撮り方の欄より、顔の書き出しを正にする（撮り方だけだと顔を見落とした。12-01 の T20）
+        result["shooting"] = config.FACE_SHOOTING
     result["scenes"] = [
         {"role": s.get("role") if s.get("role") in config.SCENE_ROLES else "",
          **{k: str(s.get(k, "")).strip() for k in SCENE_TEXTS}}
@@ -227,7 +248,8 @@ def analyze_video(api_key, video, log=print, sleep=time.sleep):
     """動画を見て、ジャンル・構成・伸びた理由・真似ポイントを返す。駄目なら None。"""
     prompt = ANALYSIS_PROMPT.format(duration=video["duration"], genres=genre_list_text(),
                                     structures=genre_list_text(config.STRUCTURE_TYPES),
-                                    hooks=genre_list_text(config.HOOK_TYPES))
+                                    hooks=genre_list_text(config.HOOK_TYPES),
+                                    shootings=genre_list_text(config.SHOOTING_TYPES))
     parts = [
         {"text": prompt},
         {"file_data": {"file_uri": f"https://www.youtube.com/watch?v={video['id']}"}},
@@ -236,7 +258,7 @@ def analyze_video(api_key, video, log=print, sleep=time.sleep):
 
 
 def classify_genres(api_key, videos, log=print, sleep=time.sleep):
-    """上位10本と送る候補のジャンルを、1回でまとめて分ける。{動画ID: ジャンル} を返す。分からなかった動画は「未分類」。"""
+    """送る候補のジャンル（テーマ）を、1回でまとめて分ける。{動画ID: ジャンル} を返す。分からなかった動画は「未分類」。"""
     lines = []
     for v in videos:
         desc = " ".join(v["description"].split())[:150]  # 説明文は長いので、改行をまとめて最初だけ

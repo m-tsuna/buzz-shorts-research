@@ -1,4 +1,5 @@
-"""ショート動画バズリサーチ：毎朝、興味のあるジャンルで今伸びている YouTube ショートを3本、AI の構成分析つきで LINE に送る。
+"""ショート動画バズリサーチ：毎朝、レシピの3テーマで今伸びている顔出しなしの YouTube ショートを3本、
+AI の構成分析つきで LINE に送る。
 
 使い方：
   python main.py --dry-run   LINE に送らず、記録も書かずに、送る予定の文を画面に出す（試すとき）
@@ -78,11 +79,10 @@ def run(dry_run=False, now=None, history_file=config.HISTORY_FILE):
         return 1
 
     try:
-        # 1. 集める：全体の検索3回 ＋ 興味のあるジャンルの言葉での検索 → 動画の情報
+        # 1. 集める：レシピのテーマの言葉で1回ずつ検索 → 動画の情報
         print("YouTube から動画を集めています…")
-        overall_ids = youtube_client.collect_ids(keys["YOUTUBE_API_KEY"], now)
-        interest_ids = youtube_client.collect_interest_ids(keys["YOUTUBE_API_KEY"], now)  # {ジャンル: IDのリスト}
-        all_ids = list(dict.fromkeys(overall_ids + [i for ids in interest_ids.values() for i in ids]))
+        interest_ids = youtube_client.collect_interest_ids(keys["YOUTUBE_API_KEY"], now)  # {テーマ: IDのリスト}
+        all_ids = list(dict.fromkeys(i for ids in interest_ids.values() for i in ids))
         videos = youtube_client.fetch_videos(keys["YOUTUBE_API_KEY"], all_ids, now)
     except youtube_client.YouTubeError as e:
         print(f"エラー：{e}")
@@ -92,56 +92,52 @@ def run(dry_run=False, now=None, history_file=config.HISTORY_FILE):
             print(f"エラー：LINE にも送れませんでした：{le}")
         return 1
 
-    # 2. 選ぶ：ショートの候補に絞り、1日あたりの再生数で並べ、本物のショートか確かめる
-    #    記録用の上位10本は「全体の検索」から（ジャンルの集計が興味のあるジャンルに偏らないため）
-    #    送る候補は、全体の上位10本 ＋ ジャンルの言葉で探した動画（ジャンルごとに上から8本）。まだ送っていないものだけ
+    # 2. 選ぶ：ショートの候補に絞り、1日あたりの再生数で並べ、まだ送っていないものから
+    #    テーマごとに上から本物のショートを確かめて候補にする
     candidates = selector.sort_by_growth(selector.filter_candidates(videos))
-    shorts = youtube_client.real_shorts(only(candidates, overall_ids), config.TOP_N)
     rows = history.load(history_file)
     sent = history.sent_ids(rows)
     unsent = [v for v in candidates if v["id"] not in sent]
     by_words = {genre: youtube_client.real_shorts(only(unsent, ids), config.INTEREST_PER_GENRE)
                 for genre, ids in interest_ids.items()}
-    pool = [v for v in shorts if v["id"] not in sent] + [v for vs in by_words.values() for v in vs]
+    pool = [v for vs in by_words.values() for v in vs]
     pool = selector.sort_by_growth(list({v["id"]: v for v in pool}.values()))  # 重複を除いて並べ直す
-    print(f"集めた動画 {len(videos)}件 → ショートの候補 {len(candidates)}件 → "
-          f"全体の上位 {len(shorts)}本・送る候補 {len(pool)}本")
+    print(f"集めた動画 {len(videos)}件 → ショートの候補 {len(candidates)}件 → 送る候補 {len(pool)}本")
 
-    # 3. ジャンル分け（タイトルと説明文から、1回でまとめて）
-    print("Gemini がジャンルを分けています…")
-    targets = list({v["id"]: v for v in shorts + pool}.values())
-    genres = classify_with_late_retry(keys["GEMINI_API_KEY"], targets) if targets else {}
+    # 3. テーマ分け（タイトルと説明文から、1回でまとめて）
+    #    検索の言葉と中身がずれることがある（「時短」で探した子ども向けの料理 など）ので、AI が決め直す
+    print("Gemini がテーマを分けています…")
+    genres = classify_with_late_retry(keys["GEMINI_API_KEY"], pool) if pool else {}
     hints = genres
     if pool and all(genres.get(v["id"]) == config.UNKNOWN_GENRE for v in pool):
-        # AI が使えずジャンルが分からない日は、どの言葉の検索で見つかったかでジャンルを推し量って選ぶ
-        print("ジャンルが分からないので、検索の言葉からジャンルを推し量って選びます")
+        # AI が使えずテーマが分からない日は、どの言葉の検索で見つかったかでテーマを推し量って選ぶ
+        print("テーマが分からないので、検索の言葉からテーマを推し量って選びます")
         hints = {v["id"]: genre for genre, vs in reversed(list(by_words.items())) for v in vs}
 
-    # 4. 分析：興味のあるジャンルから違うジャンルを1本ずつ、AI が動画を見て確かめながら選ぶ
+    # 4. 分析：テーマから違うテーマを1本ずつ、AI が動画を見て確かめながら選ぶ（顔出しは飛ばす）
     def judge(v):
         print(f"Gemini が動画を見て分析しています：{v['title'][:40]}（{v['channel']}）")
         analysis = gemini_client.analyze_video(keys["GEMINI_API_KEY"], v)
+        by_title = hints.get(v["id"])  # タイトルで分けたテーマ（下で genres を書き換える前に取っておく）
         if analysis is not None:
-            genres[v["id"]] = analysis["genre"]  # 記録にも、動画を見て決めたジャンルを残す
-            if analysis["genre"] not in config.INTEREST_GENRES:
+            genres[v["id"]] = analysis["genre"]  # 記録にも、動画を見て決めたテーマを残す
+            if analysis["shooting"] in config.SKIP_SHOOTING:
+                print(f"  → 「{analysis['shooting']}」の動画だったので、次の候補を見ます")
+            elif analysis["genre"] not in config.INTEREST_GENRES:
                 print(f"  → 動画を見たら「{analysis['genre']}」だったので、次の候補を見ます")
+            elif analysis["genre"] != by_title:
+                print(f"  → 動画を見たら「{analysis['genre']}」だった（もう選んだテーマなら飛ばします）")
         return analysis
 
     items = selector.choose(pool, hints, judge)
     if hints is not genres:
-        # 推し量ったジャンルは外れることがあるので、そう分かるように書く
+        # 推し量ったテーマは外れることがあるので、そう分かるように書く
         items = [(v, a, g if a is not None else f"{g}（AI なしの推定）") for v, a, g in items]
     picks = [v for v, _, _ in items]
 
-    # 5. 文を作る（日曜はジャンルの集計を足す。今日の分も入れて数える）
-    new_rows = history.make_rows(today, shorts, picks, genres)
-    print("\n今日の記録（★＝送る動画、0位＝全体の上位の外）：")
-    for r in new_rows:
-        mark = "★" if r["sent"] else " "
-        print(f" {mark}{r['rank']:>2}. {message.format_count(r['views_per_day']):>6}回/日 [{r['genre']}] "
-              f"{r['title'][:30]} {config.SHORTS_URL}{r['video_id']}")
-    summary = history.genre_summary(rows + new_rows, today) if message.is_summary_day(today) else None
-    text = message.build(items, today, summary) if items else message.no_video(today, summary)
+    # 5. 文を作る
+    new_rows = history.make_rows(today, picks, genres)
+    text = message.build(items, today) if items else message.no_video(today)
 
     # 6. 送る → 送れたら記録する（送れなかった日は記録しないので、次の日に同じ動画を送れる）
     #    → 参考動画シートに書く（シートに書けなくても LINE は届いている。書けなければ失敗として終わる）
