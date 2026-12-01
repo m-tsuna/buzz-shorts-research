@@ -49,7 +49,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `作業記録.md`・`提出記事.md`・`service_account.json` は GitHub に載せない
 
 ## 進捗（2026-12-01 時点。詳しくは `作業記録.md` の「▶ 次にやること」）
-- 12-01：レシピ系に全振り（版1.4）。`feature/recipe-research` で実装・単体テスト49件合格・T20 合格（顔は書き出させて判断）✅。次：PR → `/code-review` → マージ → 次の朝 T21
+- 12-01：レシピ系に全振り（版1.4）。`feature/recipe-research` で実装・単体テスト49件合格・T20 合格・PR #2（レビュー指摘4件を直した）を 12-01 にマージ ✅。次：12-02 の朝 T21（`gh run list --workflow daily.yml` と LINE、history.csv に送った3行だけ足されたか）
 - 要件定義 ✅（版1.3）→ 実装 ✅ → テスト ✅ → 公開 ✅（https://github.com/m-tsuna/buzz-shorts-research）→ 記事 ✅
 - 関数を一つ読む ✅。記事は `提出記事.md` に下書き済み
 - T13 ✅（11/7 8:44 に届いた）。時間 ✅（1回 24分→6分）。記事 ✅（11/7 HTML をクリップボードへ、難易度★3）。残り：本人が記事サイトに貼る
