@@ -52,7 +52,7 @@ def test_check_analysis():
     data = {"genre": "でたらめ", "structure": [{"time": "0〜3秒", "text": "つかみ"}, {"time": "x"}],
             "reason": " 理由 ", "tip": "まね"}
     a = gemini_client.check_analysis(data, 30)
-    assert a["genre"] == "その他"                     # 一覧に無いジャンルは「その他」
+    assert a["genre"] == config.OTHER_GENRE           # 一覧に無いジャンルは「料理以外」
     assert a["structure"] == [{"time": "0〜3秒", "text": "つかみ"}]
     assert a["reason"] == "理由"
     assert gemini_client.check_analysis({"structure": []}, 30) is None
@@ -63,10 +63,10 @@ def test_classify_genres(monkeypatch):
     videos = [{"id": "a", "title": "t", "channel": "c", "description": "d"},
               {"id": "b", "title": "t", "channel": "c", "description": "d"},
               {"id": "c", "title": "t", "channel": "c", "description": "d"}]
-    answer = [{"id": "a", "genre": "料理・グルメ"}, {"id": "b", "genre": "でたらめ"}, {"id": "zzz", "genre": "スポーツ"}]
+    answer = [{"id": "a", "genre": "時短・作り置き"}, {"id": "b", "genre": "でたらめ"}, {"id": "zzz", "genre": "栄養・ヘルシー"}]
     monkeypatch.setattr(gemini_client, "ask", lambda *a, **k: answer)
     assert gemini_client.classify_genres("k", videos) == {
-        "a": "料理・グルメ", "b": config.UNKNOWN_GENRE, "c": config.UNKNOWN_GENRE}
+        "a": "時短・作り置き", "b": config.UNKNOWN_GENRE, "c": config.UNKNOWN_GENRE}
     monkeypatch.setattr(gemini_client, "ask", lambda *a, **k: None)   # AI が全部駄目な日
     assert set(gemini_client.classify_genres("k", videos).values()) == {config.UNKNOWN_GENRE}
 
@@ -78,3 +78,14 @@ def test_skip_unavailable_model(monkeypatch):
     gemini_client.ask("k", [], {}, log=lambda s: None, sleep=no_sleep)
     gemini_client.ask("k", [], {}, log=lambda s: None, sleep=no_sleep)
     assert calls == ["m1", "m2", "m2"]                # 2回目は駄目だった m1 を飛ばす
+
+
+def test_adult_face_means_face_shown():
+    # 撮り方が「手元だけ」でも、顔の書き出しに大人がいれば「顔出し」にする。子どもだけならそのまま
+    base = {"genre": "子どもが喜ぶごはん", "structure": [{"time": "0〜5秒", "text": "作る"}], "reason": "", "tip": "",
+            "shooting": "手元だけ"}
+    adult = dict(base, faces=[{"time": "0〜2秒", "who": "大人", "what": "お菓子を取り上げる母親"}])
+    kid = dict(base, faces=[{"time": "15〜22秒", "who": "子ども", "what": "チキンを食べる"}])
+    assert gemini_client.check_analysis(adult, 22)["shooting"] == "顔出し"
+    assert gemini_client.check_analysis(kid, 22)["shooting"] == "手元だけ"
+    assert gemini_client.check_analysis(base, 22)["faces"] == []

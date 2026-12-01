@@ -151,3 +151,21 @@ def test_choose_unknown():
     judge, calls = look()
     assert selector.choose([{"id": "a"}], {"a": "未分類"}, judge, INTEREST, 3, 6) == []
     assert calls == []
+
+
+def test_choose_skips_face():
+    # 動画を見て「顔出し」なら飛ばし、同じテーマの次の候補を見る（本人は顔出しなしで発信するため）
+    videos = [{"id": i} for i in ["face", "hands", "voice"]]
+    genres = {"face": "子どもが喜ぶごはん", "hands": "子どもが喜ぶごはん", "voice": "時短・作り置き"}
+    seen = {"face": {"genre": "子どもが喜ぶごはん", "shooting": "顔出し"},
+            "hands": {"genre": "子どもが喜ぶごはん", "shooting": "手元だけ"},
+            "voice": {"genre": "時短・作り置き", "shooting": "声だけ"}}
+    calls = []
+
+    def judge(v):
+        calls.append(v["id"])
+        return seen[v["id"]]
+    interest = {"子どもが喜ぶごはん": "", "時短・作り置き": ""}
+    items = selector.choose(videos, genres, judge, interest, 3, 6, skip_shooting={"顔出し"})
+    assert [v["id"] for v, _, _ in items] == ["hands", "voice"]
+    assert calls == ["face", "hands", "voice"]

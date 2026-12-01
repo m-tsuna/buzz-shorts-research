@@ -75,22 +75,8 @@ def search_ids(api_key, now, days, page_token=None, query=None):
     return ids, data.get("nextPageToken")
 
 
-def collect_ids(api_key, now):
-    """3回検索する（直近7日の1・2ページ目＋直近2日）。同じ動画は1つにまとめる。"""
-    ids = []
-    token = None
-    for _ in range(config.SEARCH_PAGES_LONG):
-        page, token = search_ids(api_key, now, config.SEARCH_DAYS_LONG, token)
-        ids += page
-        if not token:
-            break  # 次のページが無い
-    page, _ = search_ids(api_key, now, config.SEARCH_DAYS_SHORT)
-    ids += page
-    return list(dict.fromkeys(ids))  # 順番を保ったまま重複を消す
-
-
 def collect_interest_ids(api_key, now):
-    """興味のあるジャンルごとに、ジャンルの言葉で1回ずつ検索する。{ジャンル: 動画IDのリスト} を返す。"""
+    """レシピのテーマごとに、テーマの言葉で1回ずつ検索する。{テーマ: 動画IDのリスト} を返す。"""
     return {genre: search_ids(api_key, now, config.SEARCH_DAYS_INTEREST, query=words)[0]
             for genre, words in config.INTEREST_GENRES.items()}
 
@@ -107,7 +93,7 @@ def fetch_videos(api_key, ids, now):
     return videos
 
 
-@functools.cache  # 同じ動画は1回の実行で1回だけ問い合わせる（上位10本と送る候補の両方で確かめるため）
+@functools.cache  # 同じ動画は1回の実行で1回だけ問い合わせる（2つのテーマの検索で見つかることがあるため）
 def is_real_short(video_id):
     """本物のショート（縦長）か確かめる。
 
